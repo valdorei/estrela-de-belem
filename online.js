@@ -21,6 +21,7 @@
 
       // Presence
       this.lobbyChannel = null;
+      this.lobbySubscribed = false;
       this.bcLobby = null;
       this.presenceMap = new Map(); // id -> payload
       this.myPresence = {
@@ -33,6 +34,7 @@
         score: 0,
         roomCode: null,
         openRoom: null, // { code, mode, stageIdx, hostName, createdAt }
+        opponentName: null,
         ts: Date.now(),
       };
 
@@ -84,27 +86,86 @@
     // LOBBY PRESENCE
     // ========================
     setupSupabaseLobby() {
+      this.lobbySubscribed = false;
       this.lobbyChannel = this.supabase.channel('belem-lobby', {
-        config: { presence: { key: this.clientId } },
+        config: {
+          broadcast: { self: false },
+          presence: { key: this.clientId },
+        },
       });
 
-      this.lobbyChannel
-        .on('presence', { event: 'sync' }, () => {
-          const state = this.lobbyChannel.presenceState();
-          this.presenceMap.clear();
-          Object.values(state).forEach((arr) => {
-            if (Array.isArray(arr) && arr.length) {
-              const p = arr[arr.length - 1];
-              if (p && p.id) this.presenceMap.set(p.id, p);
+      const mergePresenceFromSupabase = () => {
+        const state = this.lobbyChannel.presenceState();
+        const now = Date.now();
+        Object.values(state).forEach((arr) => {
+          if (Array.isArray(arr) && arr.length) {
+            const p = arr[arr.length - 1];
+            if (p && p.id) {
+              this.presenceMap.set(p.id, { ...p, ts: now });
             }
-          });
+          }
+        });
+        this.presenceMap.set(this.clientId, { ...this.myPresence, ts: now });
+        this.onPresenceChange(this.getPlayers());
+      };
+
+      this.lobbyChannel
+        .on('presence', { event: 'sync' }, mergePresenceFromSupabase)
+        .on('presence', { event: 'join' }, mergePresenceFromSupabase)
+        .on('presence', { event: 'leave' }, ({ key }) => {
+          if (key && key !== this.clientId) {
+            this.presenceMap.delete(key);
+            this.onPresenceChange(this.getPlayers());
+          }
+        })
+        // Reliable Broadcast heartbeat so players ALWAYS see everyone (menu, solo & active duels!)
+        .on('broadcast', { event: 'lobby_ping' }, ({ payload }) => {
+          if (!payload || !payload.id || payload.id === this.clientId) return;
+          this.presenceMap.set(payload.id, { ...payload, ts: Date.now() });
           this.onPresenceChange(this.getPlayers());
+          if (payload.hello) {
+            this.sendLobbyBroadcast(false);
+          }
+        })
+        .on('broadcast', { event: 'lobby_bye' }, ({ payload }) => {
+          if (payload && payload.id && payload.id !== this.clientId) {
+            this.presenceMap.delete(payload.id);
+            this.onPresenceChange(this.getPlayers());
+          }
         })
         .subscribe(async (status) => {
           if (status === 'SUBSCRIBED') {
-            await this.lobbyChannel.track(this.myPresence);
+            this.lobbySubscribed = true;
+            this.presenceMap.set(this.clientId, { ...this.myPresence, ts: Date.now() });
+            this.onPresenceChange(this.getPlayers());
+            try {
+              await this.lobbyChannel.track(this.myPresence);
+            } catch {}
+            this.sendLobbyBroadcast(true);
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            this.lobbySubscribed = false;
           }
         });
+
+      // Heartbeat independent of requestAnimationFrame (works on menu, pause, mobile & duels)
+      if (this.localPresenceTimer) clearInterval(this.localPresenceTimer);
+      this.localPresenceTimer = setInterval(() => {
+        if (this.lobbySubscribed) {
+          this.sendLobbyBroadcast(false);
+        }
+        const now = Date.now();
+        let changed = false;
+        for (const [id, p] of this.presenceMap.entries()) {
+          if (id !== this.clientId && now - (p.ts || 0) > 10000) {
+            this.presenceMap.delete(id);
+            changed = true;
+          }
+        }
+        if (changed) this.onPresenceChange(this.getPlayers());
+      }, 2600);
+
+      window.addEventListener('pagehide', () => this.sendLobbyBye());
+      window.addEventListener('beforeunload', () => this.sendLobbyBye());
 
       // Live updates when anyone submits a new score
       this.supabase
@@ -115,6 +176,21 @@
           () => this.onScoresUpdate()
         )
         .subscribe();
+    }
+
+    sendLobbyBroadcast(hello = false) {
+      if (this.mode !== 'supabase' || !this.lobbyChannel || !this.lobbySubscribed) return;
+      const payload = { ...this.myPresence, id: this.clientId, ts: Date.now(), hello };
+      this.lobbyChannel.send({ type: 'broadcast', event: 'lobby_ping', payload }).catch(() => {});
+    }
+
+    sendLobbyBye() {
+      if (this.mode === 'supabase' && this.lobbyChannel && this.lobbySubscribed) {
+        this.lobbyChannel.send({ type: 'broadcast', event: 'lobby_bye', payload: { id: this.clientId } }).catch(() => {});
+      }
+      if (this.bcLobby) {
+        this.bcLobby.postMessage({ type: 'bye', id: this.clientId });
+      }
     }
 
     setupLocalLobby() {
@@ -170,9 +246,13 @@
       this.myPresence = { ...this.myPresence, ...patch, id: this.clientId, ts: Date.now() };
       this.presenceMap.set(this.clientId, { ...this.myPresence });
       if (this.mode === 'supabase' && this.lobbyChannel) {
-        try {
-          await this.lobbyChannel.track(this.myPresence);
-        } catch {}
+        this.onPresenceChange(this.getPlayers());
+        if (this.lobbySubscribed) {
+          this.sendLobbyBroadcast(false);
+          try {
+            await this.lobbyChannel.track(this.myPresence);
+          } catch {}
+        }
       } else {
         this.broadcastLocalPing();
       }
