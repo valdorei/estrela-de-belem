@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Estrela de Belém — A Jornada dos Reis Magos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+    <!-- HUD Buttons (top right corner) -->
+    <div id="corner-controls" class="hidden">
+      <button id="btn-mute" class="icon-btn" title="Som (M)" aria-label="Alternar som">🔊</button>
+      <button id="btn-pause" class="icon-btn" title="Pausar (P)" aria-label="Pausar jogo">⏸</button>
+    </div>
+
+    <!-- Title & Character Select Screen -->
+    <div id="screen-title" class="overlay">
+      <div class="title-card">
+        <div class="title-top-row">
+          <div class="star-badge">✦ Estrela de Belém ✦</div>
+          <div id="online-status-pill" class="online-pill local">🟡 Modo Local (abas)</div>
+        </div>
+        <h1 class="main-title">A Jornada dos <span>Reis Magos</span></h1>
+        <p class="subtitle">
+          Escolha um dos 3 Reis Magos e atravesse o Oriente Médio montado no seu camelo até entregar seu presente ao Bebê Jesus em Belém!
+        </p>
+
+        <div id="magi-grid" class="magi-grid">
+          <!-- Populated dynamically by game.js -->
+        </div>
+
+        <div class="player-name-row">
+          <label for="player-name-input" class="player-name-label">Seu nome:</label>
+          <input
+            id="player-name-input"
+            type="text"
+            maxlength="24"
+            placeholder="Digite seu nome para o ranking..."
+            autocomplete="off"
+          />
+          <button id="btn-leaderboard" type="button" class="secondary-btn ranking-btn">
+            🏆 Ranking Geral
+          </button>
+          <button id="btn-players-online" type="button" class="secondary-btn ranking-btn online-btn">
+            👥 Jogando Agora (<span id="online-count">1</span>)
+          </button>
+          <button id="btn-duel" type="button" class="secondary-btn ranking-btn duel-btn">
+            ⚔️ Duelo
+          </button>
+        </div>
+
+        <div id="live-ticker" class="live-ticker"></div>
+
+        <div class="start-bar">
+          <button id="btn-start" class="primary-btn">
+            <span>Iniciar Jornada</span>
+            <span class="btn-star">★</span>
+          </button>
+          <div id="controls-strip" class="controls-strip">
+            <span><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Mover</span>
+            <span><kbd>↑</kbd> / <kbd>W</kbd> / <kbd>Espaço</kbd> Pular</span>
+            <span><kbd>Z</kbd> / <kbd>F</kbd> / <kbd>J</kbd> Poder do Presente</span>
+            <span><kbd>X</kbd> / <kbd>Shift</kbd> / <kbd>E</kbd> Milagre Especial</span>
+          </div>
+        </div>
+
+        <div id="progress-badge" class="progress-badge"></div>
+      </div>
+    </div>
+
+    <!-- Phase Intro Banner -->
+    <div id="screen-stage" class="stage-banner hidden">
+      <div class="stage-banner-inner">
+        <div id="stage-label" class="stage-label">Fase 1 de 4</div>
+        <h2 id="stage-name" class="stage-name">Deserto Dourado</h2>
+        <p id="stage-desc" class="stage-desc">Recolha água para o camelo e enfrente os primeiros ladrões!</p>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="screen-pause" class="overlay hidden">
+      <div class="modal-card">
+        <h2>Jogo Pausado</h2>
+        <p class="modal-sub">Descanse um pouco à sombra da palmeira.</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="primary-btn">Continuar</button>
+          <button id="btn-restart-stage" class="secondary-btn">Reiniciar Fase</button>
+          <button id="btn-back-menu" class="secondary-btn">Escolher Outro Rei</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="screen-gameover" class="overlay hidden">
+      <div class="modal-card gameover-card">
+        <div class="modal-icon">🌙</div>
+        <h2>A Jornada Foi Interrompida</h2>
+        <p id="gameover-reason" class="modal-sub">Não desanime! A Estrela de Belém continua brilhando para guiar você.</p>
+        <div class="stats-row">
+          <div class="stat-box"><span class="stat-lbl">Pontuação</span><strong id="go-score">0</strong></div>
+          <div class="stat-box"><span class="stat-lbl">Estrelas</span><strong id="go-stars">0</strong></div>
+          <div class="stat-box"><span class="stat-lbl">Fase</span><strong id="go-stage">1/4</strong></div>
+        </div>
+        <div id="gameover-ranking" class="inline-ranking"></div>
+        <div class="modal-actions">
+          <button id="btn-retry" class="primary-btn">Tentar Novamente</button>
+          <button id="btn-go-ranking" class="secondary-btn">🏆 Ranking Geral</button>
+          <button id="btn-go-menu" class="secondary-btn">Trocar Rei Mago</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory Overlay (shown after Nativity cutscene) -->
+    <div id="screen-victory" class="overlay hidden">
+      <div class="modal-card victory-card">
+        <div class="star-badge">✦ Glória nas Alturas! ✦</div>
+        <h2 id="victory-title">Presente Entregue ao Bebê Jesus!</h2>
+        <p id="victory-text" class="modal-sub"></p>
+        <div class="stats-row">
+          <div class="stat-box"><span class="stat-lbl">Pontuação</span><strong id="vic-score">0</strong></div>
+          <div class="stat-box"><span class="stat-lbl">Estrelas</span><strong id="vic-stars">0</strong></div>
+          <div class="stat-box"><span class="stat-lbl">Desafios Vencidos</span><strong id="vic-kills">0</strong></div>
+          <div class="stat-box"><span class="stat-lbl">Reis que Chegaram</span><strong id="vic-magi">1/3</strong></div>
+        </div>
+        <div id="victory-ribbons" class="victory-ribbons"></div>
+        <div id="victory-ranking" class="inline-ranking"></div>
+        <div class="modal-actions">
+          <button id="btn-vic-menu" class="primary-btn">Escolher Outro Rei Mago</button>
+          <button id="btn-vic-ranking" class="secondary-btn">🏆 Ranking Geral</button>
+          <button id="btn-vic-replay" class="secondary-btn">Jogar Novamente</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Leaderboard Modal -->
+    <div id="screen-ranking" class="overlay hidden">
+      <div class="modal-card ranking-card">
+        <div class="star-badge">🏆 Ranking Geral</div>
+        <h2>Score dos Jogadores</h2>
+        <p id="ranking-source-note" class="modal-sub">Histórico salvo neste navegador.</p>
+        <div id="ranking-table-wrap" class="ranking-table-wrap"></div>
+        <div class="modal-actions">
+          <button id="btn-ranking-close" class="primary-btn">Fechar</button>
+          <button id="btn-ranking-clear" class="secondary-btn danger-btn">Limpar Local</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Players Online Now Modal -->
+    <div id="screen-players" class="overlay hidden">
+      <div class="modal-card ranking-card">
+        <div class="star-badge">👥 Ao Vivo</div>
+        <h2>Quem Está Jogando Agora</h2>
+        <p id="players-source-note" class="modal-sub">Veja os viajantes ativos neste momento e entre em salas de duelo abertas.</p>
+        <div id="players-list-wrap" class="players-list-wrap"></div>
+        <div class="modal-actions">
+          <button id="btn-players-duel" class="primary-btn">⚔️ Criar / Entrar em Duelo</button>
+          <button id="btn-players-close" class="secondary-btn">Fechar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Duel Lobby Modal -->
+    <div id="screen-duel" class="overlay hidden">
+      <div class="modal-card duel-card">
+        <div class="star-badge">⚔️ Modo Duelo</div>
+        <h2>Duelo entre Competidores</h2>
+        <p id="duel-subtitle" class="modal-sub">Corra lado a lado com um amigo! Quem chegar primeiro ao destino vence o duelo.</p>
+
+        <div id="duel-setup-view">
+          <div class="duel-grid">
+            <div class="duel-box">
+              <h3>Criar Sala</h3>
+              <label class="duel-field-lbl" for="duel-mode-select">Formato do duelo:</label>
+              <select id="duel-mode-select" class="duel-select">
+                <option value="race_stage:0">Corrida Rápida — Fase 1 (Deserto)</option>
+                <option value="race_stage:1">Corrida Rápida — Fase 2 (Bandidos)</option>
+                <option value="race_stage:2">Corrida Rápida — Fase 3 (Guerra)</option>
+                <option value="race_stage:3">Corrida Rápida — Fase 4 (Noite + Chefe)</option>
+                <option value="race_full:0">Jornada Completa (4 Fases até Belém)</option>
+              </select>
+              <button id="btn-duel-create" type="button" class="primary-btn duel-action-btn">Criar Sala</button>
+            </div>
+
+            <div class="duel-box">
+              <h3>Entrar com Código</h3>
+              <label class="duel-field-lbl" for="duel-code-input">Código da sala (4 letras/números):</label>
+              <input id="duel-code-input" class="duel-code-input" type="text" maxlength="4" placeholder="EX: A7K2" autocomplete="off" />
+              <button id="btn-duel-join" type="button" class="secondary-btn duel-action-btn">Entrar na Sala</button>
+            </div>
+          </div>
+
+          <div id="duel-open-rooms" class="duel-open-rooms"></div>
+        </div>
+
+        <div id="duel-waiting-view" class="hidden">
+          <div class="room-code-banner">
+            <span>Código da Sala</span>
+            <strong id="duel-room-code">----</strong>
+            <button id="btn-duel-copy" type="button" class="secondary-btn copy-btn">📋 Copiar Convite</button>
+          </div>
+          <p id="duel-room-format" class="duel-room-format"></p>
+
+          <div class="duel-vs-grid">
+            <div id="duel-slot-host" class="duel-slot"></div>
+            <div class="duel-vs">VS</div>
+            <div id="duel-slot-guest" class="duel-slot waiting">Aguardando adversário...</div>
+          </div>
+
+          <p id="duel-wait-msg" class="modal-sub" style="margin-bottom: 12px;">Envie o código ou link para seu amigo entrar.</p>
+          <div class="modal-actions">
+            <button id="btn-duel-start" type="button" class="primary-btn" disabled>Iniciar Duelo!</button>
+            <button id="btn-duel-leave" type="button" class="secondary-btn">Sair da Sala</button>
+          </div>
+        </div>
+
+        <div class="modal-actions" id="duel-setup-footer">
+          <button id="btn-duel-close" type="button" class="secondary-btn">Voltar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Duel Result Modal -->
+    <div id="screen-duel-result" class="overlay hidden">
+      <div class="modal-card victory-card">
+        <div id="duel-result-badge" class="star-badge">⚔️ Fim do Duelo</div>
+        <h2 id="duel-result-title">Você Venceu o Duelo!</h2>
+        <p id="duel-result-sub" class="modal-sub"></p>
+        <div id="duel-result-compare" class="duel-vs-grid"></div>
+        <div class="modal-actions">
+          <button id="btn-duel-rematch" type="button" class="primary-btn">⚔️ Revanche</button>
+          <button id="btn-duel-result-ranking" type="button" class="secondary-btn">🏆 Ranking Geral</button>
+          <button id="btn-duel-result-menu" type="button" class="secondary-btn">Voltar ao Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Countdown Overlay -->
+    <div id="screen-countdown" class="countdown-overlay hidden">
+      <div id="countdown-num" class="countdown-num">3</div>
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div class="touch-left">
+        <button class="touch-btn" data-key="left" aria-label="Esquerda">◀</button>
+        <button class="touch-btn" data-key="right" aria-label="Direita">▶</button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn touch-special" data-key="special" aria-label="Milagre">✦</button>
+        <button class="touch-btn touch-fire" data-key="attack" aria-label="Poder">★</button>
+        <button class="touch-btn touch-jump" data-key="jump" aria-label="Pular">▲</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="online-config.js"></script>
+  <script src="online.js"></script>
+  <script src="audio.js"></script>
+  <script src="levels.js"></script>
+  <script src="sprites.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
