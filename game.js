@@ -441,14 +441,30 @@
 
   function renderPresenceUI(players) {
     onlineCountEl.textContent = String(players.length);
-    // Compact live ticker on title screen
-    liveTicker.innerHTML = players
+    // Highlight active duels + individual players on title screen
+    const duelPairs = new Map();
+    players.forEach((p) => {
+      if (p.roomCode && p.opponentName) {
+        const key = p.roomCode;
+        if (!duelPairs.has(key)) duelPairs.set(key, []);
+        duelPairs.get(key).push(p);
+      }
+    });
+    const duelChips = [...duelPairs.entries()].map(([code, list]) => {
+      if (list.length >= 2) {
+        return `<span class="live-chip" style="border-color:rgba(251,113,133,0.75);background:rgba(225,29,72,0.28);color:#ffe4e6;">⚔️ <strong>${escapeHtml(list[0].name)}</strong> (${list[0].score || 0}) vs <strong>${escapeHtml(list[1].name)}</strong> (${list[1].score || 0})</span>`;
+      }
+      const p = list[0];
+      return `<span class="live-chip" style="border-color:rgba(251,113,133,0.75);background:rgba(225,29,72,0.28);color:#ffe4e6;">⚔️ <strong>${escapeHtml(p.name)}</strong> vs <strong>${escapeHtml(p.opponentName)}</strong> (${escapeHtml(p.status || 'Em Duelo')})</span>`;
+    });
+    const playerChips = players
+      .filter((p) => !(p.roomCode && p.opponentName))
       .slice(0, 6)
       .map(
         (p) =>
           `<span class="live-chip">🟢 <strong>${escapeHtml(p.name)}</strong> (${escapeHtml(p.giftIcon || '')} ${escapeHtml(p.status || 'No menu')})</span>`
-      )
-      .join('');
+      );
+    liveTicker.innerHTML = [...duelChips, ...playerChips].join('');
 
     if (!screenPlayers.classList.contains('hidden')) {
       const note = document.getElementById('players-source-note');
@@ -603,7 +619,7 @@
     duelSetupFooter.classList.remove('hidden');
     document.getElementById('duel-subtitle').textContent = 'Corra lado a lado com um amigo! Quem chegar primeiro ao destino vence o duelo.';
     if (window.Online) {
-      Online.updatePresence({ status: state.mode === 'playing' ? `Fase ${state.stageIdx + 1}` : 'No menu' });
+      Online.updatePresence({ status: state.mode === 'playing' ? `Fase ${state.stageIdx + 1}` : 'No menu', opponentName: null });
     }
   }
 
@@ -666,7 +682,7 @@
   function hostStartDuel() {
     if (!duel.isHost || !duel.guest) return;
     const startAt = Date.now() + 300;
-    Online.updatePresence({ openRoom: null, status: `Em Duelo (${duel.code})` });
+    Online.updatePresence({ openRoom: null, status: `Em Duelo (${duel.code})`, opponentName: duel.guest.name });
     Online.sendDuelEvent('start', {
       mode: duel.mode,
       stageIdx: duel.stageIdx,
@@ -728,7 +744,13 @@
     state.lastRunId = null;
     loadStage(stageIdx, true);
     state.mode = 'playing';
-    Online.updatePresence({ status: `Em Duelo (${duel.code})`, stage: stageIdx + 1, score: 0, openRoom: null });
+    Online.updatePresence({
+      status: `Duelo vs ${oppInfo ? oppInfo.name : 'Rival'} • Fase ${stageIdx + 1}`,
+      stage: stageIdx + 1,
+      score: 0,
+      openRoom: null,
+      opponentName: oppInfo ? oppInfo.name : 'Rival',
+    });
 
     // Countdown 3..2..1..VAI!
     const numEl = document.getElementById('countdown-num');
@@ -786,6 +808,9 @@
     else Sound.sfxGameOver();
 
     recordRun(myGoal, iWon ? 'win' : 'loss');
+    if (window.Online) {
+      Online.updatePresence({ status: iWon ? 'Venceu o duelo! 🏆' : 'No fim do duelo', score: state.score, opponentName: null, openRoom: null });
+    }
 
     document.getElementById('duel-result-badge').textContent = iWon ? '🏆 Vitória no Duelo!' : '⚔️ Fim do Duelo';
     document.getElementById('duel-result-title').textContent = iWon
@@ -946,7 +971,7 @@
     screenCountdown.classList.add('hidden');
     if (duel.active) leaveDuelRoom();
     screenTitle.classList.remove('hidden');
-    if (window.Online) Online.updatePresence({ status: 'No menu', stage: 0, score: 0 });
+    if (window.Online) Online.updatePresence({ status: 'No menu', stage: 0, score: 0, opponentName: null });
     cornerControls.classList.add('hidden');
     touchControls.classList.add('hidden');
     Sound.stopMusic();
@@ -1408,10 +1433,12 @@
     // Periodic live presence & duel sync
     if (window.Online && state.time - lastPresenceSync > 2.4) {
       lastPresenceSync = state.time;
+      const oppName = duel.active && duel.opponent ? duel.opponent.name : null;
       Online.updatePresence({
-        status: duel.active ? `Duelo Fase ${state.stageIdx + 1}` : `Fase ${state.stageIdx + 1}: ${state.level.name}`,
+        status: oppName ? `Duelo vs ${oppName} • Fase ${state.stageIdx + 1}` : `Fase ${state.stageIdx + 1}: ${state.level.name}`,
         stage: state.stageIdx + 1,
         score: state.score,
+        opponentName: oppName,
       });
     }
     if (duel.active && state.player && state.time - lastDuelSync > 0.12) {
