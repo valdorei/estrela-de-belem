@@ -536,6 +536,7 @@
   }
 
   function openDuelModal() {
+    return Arena.open();
     screenDuel.classList.remove('hidden');
     if (!duel.code) {
       duelSetupView.classList.remove('hidden');
@@ -583,6 +584,7 @@
   }
 
   function joinDuelCode(code) {
+    return Arena.join(code);
     Sound.ensure();
     const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     if (clean.length !== 4) {
@@ -775,6 +777,12 @@
 
   function finishDuelMine(wonByGoal, failed = false) {
     if (!duel.active || duel.finished) return;
+    if (duel.arena) {
+      duel.finished = true; duel.active = false; duel.arena = false;
+      recordRun(wonByGoal && state.stageIdx === LEVELS.length - 1);
+      Arena.finish(wonByGoal, (performance.now() - duel.startTime) / 1000);
+      return;
+    }
     duel.finished = true;
     const elapsed = (performance.now() - duel.startTime) / 1000;
     duel.myFinishTime = elapsed;
@@ -969,6 +977,7 @@
     screenDuel.classList.add('hidden');
     screenDuelResult.classList.add('hidden');
     screenCountdown.classList.add('hidden');
+    if (duel.active && duel.arena) { duel.active = false; duel.arena = false; Arena.quit(); }
     if (duel.active) leaveDuelRoom();
     screenTitle.classList.remove('hidden');
     if (window.Online) Online.updatePresence({ status: 'No menu', stage: 0, score: 0, opponentName: null });
@@ -1444,6 +1453,7 @@
     if (duel.active && state.player && state.time - lastDuelSync > 0.12) {
       lastDuelSync = state.time;
       const stageProg = Math.max(0, Math.min(1, state.player.x / state.level.goalX));
+      if (duel.arena) Arena.progress({ x: Math.round(state.player.x), y: Math.round(state.player.y), facing: state.player.facing, progress: stageProg, stage: state.stageIdx });
       const totalProg = duel.mode === 'race_full' ? (state.stageIdx + stageProg) / LEVELS.length : stageProg;
       Online.sendDuelEvent('progress', {
         stageIdx: state.stageIdx,
@@ -2139,6 +2149,7 @@
       }
     }
 
+    if (duel.arena) Arena.draw(ctx, state, Art, MAGI);
     // Draw rival ghost during a Duel when in the same stage!
     if (duel.active && duel.opponent && duel.opponent.stageIdx === state.stageIdx) {
       const opp = duel.opponent;
@@ -2523,6 +2534,17 @@
   // Init
   state.level = LEVELS[0];
   renderMagiCards();
+
+  window.GameAPI = {
+    name: () => getCleanPlayerName(),
+    magi: () => MAGI[selectedMagiIdx],
+    menu: () => goToMenu(),
+    launch(stageIdx) {
+      duel.isHost = false; duel.host = null; duel.arena = true;
+      launchDuelRun('race_stage', stageIdx);
+      duel.opponent = null;
+    },
+  };
 
   if (window.Online) {
     Online.onStatusChange = (mode, label) => {
